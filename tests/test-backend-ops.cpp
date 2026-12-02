@@ -9736,6 +9736,11 @@ struct test_sum : public test_case {
             _use_permute(permute[0] + permute[1] + permute[2] + permute[3] > 0),
             slice(slice) {}
 
+    double max_nmse_err() override {
+        // Different F32 reduction orders can round to adjacent F16 results.
+        return type == GGML_TYPE_F16 ? 1e-6 : test_case::max_nmse_err();
+    }
+
     ggml_tensor * build_graph(ggml_context * ctx) override {
         ggml_tensor * a = ggml_new_tensor(ctx, type, 4, ne.data());
 
@@ -14892,6 +14897,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
 
     test_cases.emplace_back(new test_sum());
+    test_cases.emplace_back(new test_sum(GGML_TYPE_F16, {11, 5, 6, 3}, {0, 2, 1, 3}));
     test_cases.emplace_back(new test_sum(GGML_TYPE_F32, {11, 5, 6, 3}, {0, 2, 1, 3}));  // row-contiguous but non-contiguous
     test_cases.emplace_back(new test_sum(GGML_TYPE_F32, {11, 5, 6, 3}, {0, 3, 2, 1}));
     test_cases.emplace_back(new test_sum(GGML_TYPE_F32, {11, 5, 6, 3}, {0, 1, 3, 2}));
