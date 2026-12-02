@@ -16,7 +16,7 @@ void main() {
         float sum = 0.0f;
         for (uint i = 0; i < p.ne10; ++i) {
             if (data_b[get_boffset() + i*p.nb10] == int(row)) {
-                sum += data_a[get_aoffset() + i*p.nb01 + col*p.nb00];
+                sum += float(data_a[get_aoffset() + i*p.nb01 + col*p.nb00]);
             }
         }
 

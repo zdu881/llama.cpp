@@ -3739,6 +3739,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
     ggml_vk_create_pipeline(device, device->pipeline_get_rows_f32[GGML_TYPE_NVFP4],   "get_rows_nvfp4_f32",   get_rows_nvfp4_f32_len,   get_rows_nvfp4_f32_data,   "main", 3, sizeof(vk_op_binary_push_constants), {1024, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_get_rows_f32[GGML_TYPE_F8_E4M3],   "get_rows_f8_e4m3_f32",   get_rows_f8_e4m3_f32_len,   get_rows_f8_e4m3_f32_data,   "main", 3, sizeof(vk_op_binary_push_constants), { 512, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_get_rows_back_f32, "get_rows_back_f32", get_rows_back_f32_len, get_rows_back_f32_data, "main", 3, sizeof(vk_op_binary_push_constants), {256, 1, 1}, {}, 1, true);
+    ggml_vk_create_pipeline(device, device->pipeline_get_rows_back_f16, "get_rows_back_f16", get_rows_back_f16_len, get_rows_back_f16_data, "main", 3, sizeof(vk_op_binary_push_constants), {256, 1, 1}, {}, 1, true);
 
     ggml_vk_create_pipeline(device, device->pipeline_matmul_split_k_reduce, "split_k_reduce", split_k_reduce_len, split_k_reduce_data, "main", 2, 2 * sizeof(uint32_t), {256 * 4, 1, 1}, {}, 1);
     ggml_vk_create_pipeline(device, device->pipeline_matmul_stream_k_fixup, "stream_k_fixup", stream_k_fixup_len, stream_k_fixup_data, "main", 2, sizeof(vk_mat_mat_stream_k_fixup_push_constants), {1, 32, 1}, {}, 1);
@@ -10384,8 +10385,13 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const 
         }
         return nullptr;
     case GGML_OP_GET_ROWS_BACK:
-        if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_I32 && dst->type == GGML_TYPE_F32) {
-            return ctx->device->pipeline_get_rows_back_f32;
+        if (src1->type == GGML_TYPE_I32 && dst->type == GGML_TYPE_F32) {
+            if (src0->type == GGML_TYPE_F32) {
+                return ctx->device->pipeline_get_rows_back_f32;
+            }
+            if (src0->type == GGML_TYPE_F16) {
+                return ctx->device->pipeline_get_rows_back_f16;
+            }
         }
         return nullptr;
     case GGML_OP_ACC:
@@ -17631,7 +17637,16 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
                 }
             }
         case GGML_OP_GET_ROWS_BACK:
-            return op->type == GGML_TYPE_F32 && op->src[0]->type == GGML_TYPE_F32;
+            if (op->type != GGML_TYPE_F32 || op->src[1]->type != GGML_TYPE_I32) {
+                return false;
+            }
+            if (op->src[0]->type == GGML_TYPE_F32) {
+                return true;
+            }
+            // The dispatch narrows byte strides to uint32_t and uses one x workgroup per 256 columns.
+            return op->src[0]->type == GGML_TYPE_F16 && ggml_nbytes(op->src[0]) <= UINT32_MAX &&
+                ggml_nbytes(op->src[1]) <= UINT32_MAX && ggml_nbytes(op) <= UINT32_MAX &&
+                CEIL_DIV(op->ne[0], 256) <= device->properties.limits.maxComputeWorkGroupCount[0];
         case GGML_OP_SET_ROWS:
             {
                 if ((op->src[0]->type != GGML_TYPE_F32 && op->src[0]->type != GGML_TYPE_F16) ||
